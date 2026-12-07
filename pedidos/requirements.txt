@@ -1,0 +1,5 @@
+flask>=3.0,<4
+gunicorn>=22.0
+grpcio>=1.62
+grpcio-tools>=1.62
+protobuf>=4.25

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizzaria — Pedidos</title>
+<style>
+  :root { --bg:#fbf7f0; --card:#fff; --ink:#1d2a44; --muted:#6b7488; --red:#c8321e; --green:#1f8a4c; --line:#e7e0d3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:18px 20px; }
+  header h1 { margin:0; font-size:1.3rem; }
+  header p { margin:2px 0 0; color:#b9c2d6; font-size:.85rem; }
+  main { max-width:1000px; margin:0 auto; padding:20px 16px 60px; display:grid; gap:20px; grid-template-columns:1.4fr 1fr; }
+  @media (max-width:760px){ main{ grid-template-columns:1fr; } }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .pizza { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .pizza:last-child { border-bottom:0; }
+  .pizza b { display:block; }
+  .pizza span { color:var(--muted); font-size:.9rem; }
+  .qty { display:flex; align-items:center; gap:8px; }
+  .qty button { width:30px; height:30px; border-radius:50%; border:1px solid var(--line); background:#fff; font-size:1.1rem; cursor:pointer; }
+  .qty button:hover { background:var(--bg); }
+  .qty output { min-width:20px; text-align:center; font-weight:600; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; font-size:1rem; background:#fff; }
+  .total { display:flex; justify-content:space-between; font-size:1.15rem; font-weight:700; margin:16px 0 12px; }
+  .cta { width:100%; padding:12px; border:0; border-radius:8px; background:var(--red); color:#fff; font-size:1rem; font-weight:600; cursor:pointer; }
+  .cta:disabled { opacity:.5; cursor:not-allowed; }
+  #msg { margin-top:12px; padding:12px; border-radius:8px; font-size:.95rem; display:none; }
+  #msg.ok { display:block; background:#e5f5ec; color:var(--green); }
+  #msg.bad { display:block; background:#fdeae7; color:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .tag { padding:2px 8px; border-radius:999px; font-size:.78rem; font-weight:600; }
+  .tag.CONFIRMADO { background:#e5f5ec; color:var(--green); }
+  .tag.RECUSADO, .tag.ERRO_PAGAMENTO { background:#fdeae7; color:var(--red); }
+  .tag.AGUARDANDO_PAGAMENTO { background:#fff3d6; color:#9a6a00; }
+  .full { grid-column:1 / -1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🍕 Pizzaria</h1>
+  <p>Faça seu pedido — pagamento via gRPC, confirmação via RabbitMQ</p>
+</header>
+<main>
+  <section class="panel">
+    <h2>Cardápio</h2>
+    <div id="cardapio">Carregando…</div>
+  </section>
+
+  <section class="panel">
+    <h2>Seu pedido</h2>
+    <label for="cliente">Nome</label>
+    <input id="cliente" placeholder="Seu nome" autocomplete="name">
+    <label for="metodo">Forma de pagamento</label>
+    <select id="metodo">
+      <option value="pix">Pix</option>
+      <option value="cartao">Cartão</option>
+      <option value="dinheiro">Dinheiro</option>
+    </select>
+    <div class="total"><span>Total</span><span id="total">R$ 0,00</span></div>
+    <button class="cta" id="enviar" disabled>Fazer pedido</button>
+    <div id="msg"></div>
+  </section>
+
+  <section class="panel full">
+    <h2>Pedidos recentes</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Cliente</th><th>Itens</th><th>Total</th><th>Status</th></tr></thead>
+      <tbody id="pedidos"><tr><td colspan="5">Nenhum pedido ainda.</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const brl = v => v.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
+const qtd = {};          // pizza_id -> quantidade
+let cardapio = [];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function render() {
+  document.getElementById("cardapio").innerHTML = cardapio.map(p => `
+    <div class="pizza">
+      <div><b>${esc(p.nome)}</b><span>${brl(p.preco)}</span></div>
+      <div class="qty">
+        <button data-id="${p.id}" data-d="-1" aria-label="Menos">−</button>
+        <output>${qtd[p.id] || 0}</output>
+        <button data-id="${p.id}" data-d="1" aria-label="Mais">+</button>
+      </div>
+    </div>`).join("");
+  const total = cardapio.reduce((s, p) => s + p.preco * (qtd[p.id] || 0), 0);
+  document.getElementById("total").textContent = brl(total);
+  document.getElementById("enviar").disabled = total <= 0;
+}
+
+document.getElementById("cardapio").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = +b.dataset.id;
+  qtd[id] = Math.max(0, Math.min(50, (qtd[id] || 0) + +b.dataset.d));
+  render();
+});
+
+function mostrar(texto, ok) {
+  const m = document.getElementById("msg");
+  m.textContent = texto; m.className = ok ? "ok" : "bad";
+}
+
+async function carregarPedidos() {
+  const r = await fetch("/pedidos"); const lista = (await r.json()).reverse().slice(0, 15);
+  document.getElementById("pedidos").innerHTML = lista.length ? lista.map(p => `
+    <tr><td>${esc(p.id)}</td><td>${esc(p.cliente)}</td>
+    <td>${p.itens.map(i => `${i.quantidade}× ${esc(i.nome)}`).join(", ")}</td>
+    <td>${brl(p.valor_total)}</td><td><span class="tag ${esc(p.status)}">${esc(p.status.replace("_"," "))}</span></td></tr>`).join("")
+    : '<tr><td colspan="5">Nenhum pedido ainda.</td></tr>';
+}
+
+document.getElementById("enviar").addEventListener("click", async () => {
+  const cliente = document.getElementById("cliente").value.trim();
+  if (!cliente) return mostrar("Informe seu nome.", false);
+  const itens = Object.entries(qtd).filter(([, q]) => q > 0).map(([id, q]) => ({ pizza_id: +id, quantidade: q }));
+  const btn = document.getElementById("enviar"); btn.disabled = true; btn.textContent = "Processando…";
+  try {
+    const r = await fetch("/pedidos", { method:"POST", headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ cliente, itens, metodo_pagamento: document.getElementById("metodo").value }) });
+    const d = await r.json();
+    if (r.ok && d.status === "CONFIRMADO") { mostrar(`Pedido ${d.id} confirmado! Total ${brl(d.valor_total)}.`, true); for (const k in qtd) delete qtd[k]; }
+    else if (r.ok) mostrar(`Pagamento recusado: ${d.pagamento.motivo}. Tente novamente.`, false);
+    else mostrar(d.erro || "Erro ao enviar o pedido.", false);
+  } catch { mostrar("Não foi possível falar com o servidor.", false); }
+  btn.textContent = "Fazer pedido"; render(); carregarPedidos();
+});
+
+(async () => {
+  cardapio = await (await fetch("/cardapio")).json();
+  render(); carregarPedidos();
+})();
+</script>
+</body>
+</html>

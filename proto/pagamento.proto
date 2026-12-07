@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package pagamento;
+
+// Contrato gRPC entre Cardápio e Pedidos (cliente) e Pagamentos (servidor).
+service Pagamentos {
+  rpc ProcessarPagamento (PagamentoRequest) returns (PagamentoResponse);
+}
+
+message PagamentoRequest {
+  string pedido_id = 1;
+  string cliente   = 2;
+  double valor     = 3;
+  string metodo    = 4; // cartao | pix | dinheiro
+}
+
+message PagamentoResponse {
+  string pedido_id    = 1;
+  string status       = 2; // APROVADO | RECUSADO
+  string transacao_id = 3;
+  string motivo       = 4;
+}
